@@ -1,0 +1,571 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>EXPIM - Управленческая аналитика</title>
+  <link
+    rel="icon"
+    type="image/svg+xml"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230f1b2d'/%3E%3Ctext x='16' y='21' text-anchor='middle' font-family='Segoe UI,Arial,sans-serif' font-size='14' font-weight='700' fill='%23ffffff'%3EEX%3C/text%3E%3C/svg%3E"
+  >
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="topbar-brand">
+        <div class="brand-mark" aria-hidden="true">EX</div>
+        <div>
+          <h1 class="brand-title">EXPIM - Управленческая аналитика</h1>
+          <p class="brand-subtitle" id="period-caption">Сводка прибыли, FIFO и товарных остатков</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <button type="button" class="btn btn-secondary" id="btn-open-receipt">+ Поступление</button>
+        <button type="button" class="btn btn-primary" id="btn-open-sale">+ Продажа</button>
+        <button type="button" class="btn btn-ghost" id="btn-reset" title="Вернуть БД к исходным тестовым данным">
+          Сбросить данные
+        </button>
+      </div>
+    </header>
+
+    <section class="filter-bar" aria-label="Фильтр периода">
+      <div class="filter-dates">
+        <div class="date-field">
+          <label class="date-field-label" for="filter-date-from">Период с</label>
+          <div class="date-input-wrap">
+            <input
+              type="text"
+              id="filter-date-from"
+              class="date-input"
+              placeholder="дд.мм.гггг"
+              inputmode="numeric"
+              autocomplete="off"
+              data-datepicker="filter-from"
+            >
+            <button
+              type="button"
+              class="date-trigger"
+              data-datepicker-trigger="filter-date-from"
+              aria-label="Открыть календарь даты начала периода"
+            >
+              <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="2" y="3" width="12" height="11" rx="2"></rect>
+                <line x1="5" y1="1.5" x2="5" y2="4"></line>
+                <line x1="11" y1="1.5" x2="11" y2="4"></line>
+                <line x1="2" y1="6.5" x2="14" y2="6.5"></line>
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="date-field">
+          <label class="date-field-label" for="filter-date-to">по</label>
+          <div class="date-input-wrap">
+            <input
+              type="text"
+              id="filter-date-to"
+              class="date-input"
+              placeholder="дд.мм.гггг"
+              inputmode="numeric"
+              autocomplete="off"
+              data-datepicker="filter-to"
+            >
+            <button
+              type="button"
+              class="date-trigger"
+              data-datepicker-trigger="filter-date-to"
+              aria-label="Открыть календарь даты окончания периода"
+            >
+              <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="2" y="3" width="12" height="11" rx="2"></rect>
+                <line x1="5" y1="1.5" x2="5" y2="4"></line>
+                <line x1="11" y1="1.5" x2="11" y2="4"></line>
+                <line x1="2" y1="6.5" x2="14" y2="6.5"></line>
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <button type="button" class="btn btn-subtle" id="btn-apply-filter">Применить</button>
+      </div>
+
+      <div class="quick-presets" role="group" aria-label="Быстрый выбор периода">
+        <button type="button" class="preset-btn is-active" id="preset-all" data-preset="all">
+          Весь период
+        </button>
+        <button type="button" class="preset-btn" id="preset-dec-6-7" data-preset="dec-6-7">
+          06.12 - 07.12
+        </button>
+      </div>
+
+      <div class="filter-error" id="filter-error" role="alert" hidden></div>
+    </section>
+
+    <main class="dashboard-main">
+      <!-- 1. Единая лента KPI (P&L за период + срез остатков на дату) -->
+      <section class="kpi-ledger" aria-label="Ключевые финансовые показатели">
+        <article class="kpi-cell kpi-cell-hero">
+          <div class="kpi-head">
+            <span class="kpi-label">Чистая прибыль</span>
+            <span class="margin-pill" id="kpi-margin-pill">0.00%</span>
+          </div>
+          <div class="kpi-value" id="kpi-profit">0 ₽</div>
+          <div class="kpi-meta" id="kpi-profit-meta">Маржа к выручке за период</div>
+        </article>
+
+        <article class="kpi-cell">
+          <div class="kpi-head">
+            <span class="kpi-label">Выручка</span>
+          </div>
+          <div class="kpi-value" id="kpi-revenue">0 ₽</div>
+          <div class="kpi-meta" id="kpi-revenue-meta">0 продаж, 0 шт.</div>
+        </article>
+
+        <article class="kpi-cell">
+          <div class="kpi-head">
+            <span class="kpi-label">Себестоимость FIFO</span>
+          </div>
+          <div class="kpi-value" id="kpi-fifo">0 ₽</div>
+          <div class="kpi-meta" id="kpi-fifo-meta">0.00% от выручки</div>
+        </article>
+
+        <article class="kpi-cell">
+          <div class="kpi-head">
+            <span class="kpi-label">Расходы МП</span>
+            <span class="kpi-chip" id="kpi-expenses-share">0.00%</span>
+          </div>
+          <div class="kpi-value" id="kpi-expenses">0 ₽</div>
+          <div class="kpi-meta" id="kpi-expenses-meta">Комиссия, реклама и логистика</div>
+        </article>
+
+        <article class="kpi-cell kpi-cell-snapshot">
+          <div class="kpi-head">
+            <span class="kpi-label">Товарные остатки</span>
+            <span class="snapshot-tag" id="kpi-inventory-date">на дату среза</span>
+          </div>
+          <div class="kpi-value" id="kpi-inventory-value">0 ₽</div>
+          <div class="kpi-meta" id="kpi-inventory-meta">0 шт. в открытых партиях</div>
+        </article>
+      </section>
+
+      <!-- 2. Прибыль и расходы (прямой 2x2 grid с ровным выравниванием строк) -->
+      <section class="analytics-grid" aria-label="Аналитика по товарам, площадкам и расходам">
+        <article class="panel analytics-panel">
+          <div class="panel-header">
+            <div>
+              <h2 class="panel-title">По товарам</h2>
+              <p class="panel-subtitle">Выручка, себестоимость FIFO, расходы и маржинальность</p>
+            </div>
+          </div>
+          <div class="table-wrap panel-body-fill">
+            <table class="data-table metrics-table">
+              <colgroup>
+                <col class="col-entity">
+                <col class="col-qty">
+                <col class="col-money">
+                <col class="col-money">
+                <col class="col-money">
+                <col class="col-money">
+                <col class="col-margin">
+              </colgroup>
+              <thead>
+                <tr>
+                  <th>Товар</th>
+                  <th class="num">Шт.</th>
+                  <th class="num">Выручка</th>
+                  <th class="num">FIFO</th>
+                  <th class="num">Расходы</th>
+                  <th class="num">Прибыль</th>
+                  <th class="num">Маржа</th>
+                </tr>
+              </thead>
+              <tbody id="tbody-by-product"></tbody>
+              <tfoot id="tfoot-by-product"></tfoot>
+            </table>
+          </div>
+        </article>
+
+        <article class="panel analytics-panel">
+          <div class="panel-header">
+            <div>
+              <h2 class="panel-title">Структура расходов</h2>
+              <p class="panel-subtitle">Статьи затрат по убыванию, чтобы видеть главную нагрузку</p>
+            </div>
+            <span class="panel-total" id="expenses-chart-total">0 ₽</span>
+          </div>
+          <div class="bars-container panel-body-fill" id="expenses-bars"></div>
+        </article>
+
+        <article class="panel analytics-panel">
+          <div class="panel-header">
+            <div>
+              <h2 class="panel-title">По маркетплейсам</h2>
+              <p class="panel-subtitle">Эффективность продаж по каналам Ozon и WB</p>
+            </div>
+          </div>
+          <div class="table-wrap panel-body-fill">
+            <table class="data-table metrics-table">
+              <colgroup>
+                <col class="col-entity">
+                <col class="col-qty">
+                <col class="col-money">
+                <col class="col-money">
+                <col class="col-money">
+                <col class="col-money">
+                <col class="col-margin">
+              </colgroup>
+              <thead>
+                <tr>
+                  <th>Площадка</th>
+                  <th class="num">Шт.</th>
+                  <th class="num">Выручка</th>
+                  <th class="num">FIFO</th>
+                  <th class="num">Расходы</th>
+                  <th class="num">Прибыль</th>
+                  <th class="num">Маржа</th>
+                </tr>
+              </thead>
+              <tbody id="tbody-by-marketplace"></tbody>
+              <tfoot id="tfoot-by-marketplace"></tfoot>
+            </table>
+          </div>
+        </article>
+
+        <article class="panel analytics-panel">
+          <div class="panel-header">
+            <div>
+              <h2 class="panel-title">Прибыль по товарам</h2>
+              <p class="panel-subtitle">Вклад каждой позиции в чистую прибыль за период</p>
+            </div>
+            <span class="panel-total" id="profit-chart-total">0 ₽</span>
+          </div>
+          <div class="bars-container panel-body-fill" id="profit-bars"></div>
+        </article>
+      </section>
+
+      <!-- 3. Товарные остатки по партиям + балансовая сверка -->
+      <section class="panel" aria-label="Товарные остатки по партиям">
+        <div class="panel-header">
+          <div>
+            <h2 class="panel-title">Товарные остатки по партиям</h2>
+            <p class="panel-subtitle" id="inventory-subtitle">Незакрытые закупочные партии и остаток капитала в товаре</p>
+          </div>
+          <div class="inventory-summary-pills" id="inventory-summary-pills"></div>
+        </div>
+
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Товар</th>
+                <th>Дата партии</th>
+                <th class="num">Закуплено</th>
+                <th class="num">Списано</th>
+                <th class="num">Остаток</th>
+                <th class="num">Цена закупки</th>
+                <th class="num">Стоимость остатка</th>
+              </tr>
+            </thead>
+            <tbody id="tbody-inventory-batches"></tbody>
+          </table>
+        </div>
+
+        <div class="reconciliation-strip" id="reconciliation-strip"></div>
+      </section>
+
+      <!-- 4. Операции и детализация расчетов -->
+      <section class="panel" aria-label="Операции и детализация расчетов">
+        <div class="panel-header panel-header-tabs">
+          <div class="tabs-group" role="tablist" aria-label="Разделы операций">
+            <button
+              type="button"
+              class="tab-btn is-active"
+              role="tab"
+              aria-selected="true"
+              aria-controls="tab-sales"
+              id="tab-btn-sales"
+              data-tab="sales"
+            >
+              Продажи и расчет FIFO <span class="tab-count" id="tab-count-sales">0</span>
+            </button>
+            <button
+              type="button"
+              class="tab-btn"
+              role="tab"
+              aria-selected="false"
+              aria-controls="tab-receipts"
+              id="tab-btn-receipts"
+              data-tab="receipts"
+            >
+              Поступления <span class="tab-count" id="tab-count-receipts">0</span>
+            </button>
+          </div>
+
+          <div class="operations-tools" id="sales-tools">
+            <span class="operations-hint">Нажмите на строку продажи, чтобы раскрыть формулу и партии FIFO</span>
+            <button type="button" class="btn btn-subtle btn-sm" id="btn-toggle-all-fifo">
+              Раскрыть все
+            </button>
+          </div>
+        </div>
+
+        <div id="tab-sales" role="tabpanel" aria-labelledby="tab-btn-sales">
+          <div class="table-wrap">
+            <table class="data-table sales-table">
+              <thead>
+                <tr>
+                  <th class="col-expand" aria-label="Детализация"></th>
+                  <th>Дата</th>
+                  <th>Площадка</th>
+                  <th>Товар</th>
+                  <th class="num">Шт.</th>
+                  <th class="num">Цена</th>
+                  <th class="num">Выручка</th>
+                  <th class="num">FIFO</th>
+                  <th class="num">Расходы</th>
+                  <th class="num">Прибыль</th>
+                  <th class="num">Маржа</th>
+                </tr>
+              </thead>
+              <tbody id="tbody-sales"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div id="tab-receipts" role="tabpanel" aria-labelledby="tab-btn-receipts" hidden>
+          <p class="tab-note" id="receipts-note"></p>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Дата</th>
+                  <th>Товар</th>
+                  <th class="num">Закуплено</th>
+                  <th class="num">Цена</th>
+                  <th class="num">Сумма закупки</th>
+                  <th class="num">Списано</th>
+                  <th class="num">Остаток</th>
+                  <th class="num">Стоимость остатка</th>
+                  <th>Статус</th>
+                </tr>
+              </thead>
+              <tbody id="tbody-receipts"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Кастомный офлайн-календарь (общий поповер для фильтра и модалок) -->
+  <div class="dp-popover" id="dp-popover" role="dialog" aria-label="Выбор даты" hidden>
+    <div class="dp-header">
+      <button type="button" class="dp-nav-btn" id="dp-prev-month" aria-label="Предыдущий месяц">
+        <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <polyline points="10 3.5 5.5 8 10 12.5"></polyline>
+        </svg>
+      </button>
+      <div class="dp-month-label" id="dp-month-label">Декабрь 2026</div>
+      <button type="button" class="dp-nav-btn" id="dp-next-month" aria-label="Следующий месяц">
+        <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <polyline points="6 3.5 10.5 8 6 12.5"></polyline>
+        </svg>
+      </button>
+    </div>
+    <div class="dp-weekdays" aria-hidden="true">
+      <span>пн</span>
+      <span>вт</span>
+      <span>ср</span>
+      <span>чт</span>
+      <span>пт</span>
+      <span class="dp-weekend">сб</span>
+      <span class="dp-weekend">вс</span>
+    </div>
+    <div class="dp-grid" id="dp-grid"></div>
+    <div class="dp-footer">
+      <button type="button" class="dp-link-btn" id="dp-clear">Очистить</button>
+      <button type="button" class="dp-link-btn dp-link-primary" id="dp-jump-ops">К датам операций</button>
+    </div>
+  </div>
+
+  <!-- Модалка добавления поступления -->
+  <div class="modal-backdrop" id="modal-receipt" role="dialog" aria-modal="true" aria-labelledby="modal-receipt-title" hidden>
+    <div class="modal-card">
+      <div class="modal-header">
+        <div>
+          <h2 class="modal-title" id="modal-receipt-title">Новое поступление товара</h2>
+          <p class="modal-subtitle">При добавлении партии задним числом FIFO автоматически пересчитается</p>
+        </div>
+        <button type="button" class="modal-close" data-close-modal="modal-receipt" aria-label="Закрыть">
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+            <line x1="3.5" y1="3.5" x2="12.5" y2="12.5"></line>
+            <line x1="12.5" y1="3.5" x2="3.5" y2="12.5"></line>
+          </svg>
+        </button>
+      </div>
+
+      <form id="form-receipt" class="modal-form" novalidate>
+        <div class="form-grid">
+          <div class="form-field">
+            <label for="receipt-date">Дата поступления</label>
+            <div class="date-input-wrap date-input-wrap-full">
+              <input
+                type="text"
+                name="receipt_date"
+                id="receipt-date"
+                class="date-input"
+                placeholder="дд.мм.гггг"
+                inputmode="numeric"
+                autocomplete="off"
+                data-datepicker="modal"
+                required
+              >
+              <button
+                type="button"
+                class="date-trigger"
+                data-datepicker-trigger="receipt-date"
+                aria-label="Выбрать дату поступления"
+              >
+                <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="2" y="3" width="12" height="11" rx="2"></rect>
+                  <line x1="5" y1="1.5" x2="5" y2="4"></line>
+                  <line x1="11" y1="1.5" x2="11" y2="4"></line>
+                  <line x1="2" y1="6.5" x2="14" y2="6.5"></line>
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          <label class="form-field">
+            <span>Товар</span>
+            <select name="product_id" id="receipt-product" required></select>
+          </label>
+
+          <label class="form-field">
+            <span>Количество (шт.)</span>
+            <input type="number" name="qty" id="receipt-qty" min="1" step="1" value="1" required>
+          </label>
+
+          <label class="form-field">
+            <span>Цена закупки за 1 шт. (₽)</span>
+            <input type="number" name="unit_cost" id="receipt-cost" min="0" step="0.01" value="900" required>
+          </label>
+        </div>
+
+        <div class="form-preview" id="receipt-preview">Сумма партии: 900 ₽</div>
+        <div class="form-error" id="receipt-error" role="alert" hidden></div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost" data-close-modal="modal-receipt">Отмена</button>
+          <button type="submit" class="btn btn-primary" id="btn-submit-receipt">Добавить поступление</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Модалка добавления продажи -->
+  <div class="modal-backdrop" id="modal-sale" role="dialog" aria-modal="true" aria-labelledby="modal-sale-title" hidden>
+    <div class="modal-card">
+      <div class="modal-header">
+        <div>
+          <h2 class="modal-title" id="modal-sale-title">Новая продажа</h2>
+          <p class="modal-subtitle">Себестоимость спишется по FIFO из партий на дату продажи или ранее</p>
+        </div>
+        <button type="button" class="modal-close" data-close-modal="modal-sale" aria-label="Закрыть">
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+            <line x1="3.5" y1="3.5" x2="12.5" y2="12.5"></line>
+            <line x1="12.5" y1="3.5" x2="3.5" y2="12.5"></line>
+          </svg>
+        </button>
+      </div>
+
+      <form id="form-sale" class="modal-form" novalidate>
+        <div class="form-grid">
+          <div class="form-field">
+            <label for="sale-date">Дата продажи</label>
+            <div class="date-input-wrap date-input-wrap-full">
+              <input
+                type="text"
+                name="sale_date"
+                id="sale-date"
+                class="date-input"
+                placeholder="дд.мм.гггг"
+                inputmode="numeric"
+                autocomplete="off"
+                data-datepicker="modal"
+                required
+              >
+              <button
+                type="button"
+                class="date-trigger"
+                data-datepicker-trigger="sale-date"
+                aria-label="Выбрать дату продажи"
+              >
+                <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="2" y="3" width="12" height="11" rx="2"></rect>
+                  <line x1="5" y1="1.5" x2="5" y2="4"></line>
+                  <line x1="11" y1="1.5" x2="11" y2="4"></line>
+                  <line x1="2" y1="6.5" x2="14" y2="6.5"></line>
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          <label class="form-field">
+            <span>Маркетплейс</span>
+            <select name="marketplace_id" id="sale-marketplace" required></select>
+          </label>
+
+          <label class="form-field form-field-full">
+            <span>Товар <small class="stock-hint" id="sale-stock-hint"></small></span>
+            <select name="product_id" id="sale-product" required></select>
+          </label>
+
+          <label class="form-field">
+            <span>Количество (шт.)</span>
+            <input type="number" name="qty" id="sale-qty" min="1" step="1" value="1" required>
+          </label>
+
+          <label class="form-field">
+            <span>Цена продажи за 1 шт. (₽)</span>
+            <input type="number" name="unit_price" id="sale-price" min="0" step="0.01" value="1500" required>
+          </label>
+        </div>
+
+        <fieldset class="expenses-fieldset">
+          <legend>Расходы маркетплейса по продаже (₽)</legend>
+          <div class="form-grid form-grid-3">
+            <label class="form-field">
+              <span>Комиссия</span>
+              <input type="number" name="commission" id="sale-commission" min="0" step="0.01" value="150" required>
+            </label>
+            <label class="form-field">
+              <span>Логистика</span>
+              <input type="number" name="logistics" id="sale-logistics" min="0" step="0.01" value="60" required>
+            </label>
+            <label class="form-field">
+              <span>Реклама</span>
+              <input type="number" name="ads" id="sale-ads" min="0" step="0.01" value="90" required>
+            </label>
+          </div>
+        </fieldset>
+
+        <div class="form-preview" id="sale-preview">Выручка: 1 500 ₽ | Расходы МП: 300 ₽</div>
+        <div class="form-error" id="sale-error" role="alert" hidden></div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost" data-close-modal="modal-sale">Отмена</button>
+          <button type="submit" class="btn btn-primary" id="btn-submit-sale">Добавить продажу</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="toast-region" id="toast-region" aria-live="polite"></div>
+
+  <script src="/static/app.js" defer></script>
+</body>
+</html>
